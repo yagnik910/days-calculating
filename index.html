@@ -57,14 +57,28 @@
       <div class="ribbon-inner">
         <div class="ribbon-brand">
           <span class="word-badge" aria-hidden="true">W</span>
-          <div>
+          <div class="ribbon-title-wrap">
             <span class="ribbon-title">Leave &amp; Return Tracker</span>
             <span class="ribbon-sub">Side-by-side Coming &amp; Going Day Calculator</span>
           </div>
           <span class="autosave-pill" id="autosave-status" aria-live="polite">Auto-saved</span>
+          <button
+            type="button"
+            class="mobile-menu-btn"
+            id="mobile-menu-btn"
+            aria-label="Toggle menu"
+            aria-expanded="false"
+            aria-controls="ribbon-controls"
+          >
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
+              <line x1="3" y1="6" x2="21" y2="6" />
+              <line x1="3" y1="12" x2="21" y2="12" />
+              <line x1="3" y1="18" x2="21" y2="18" />
+            </svg>
+          </button>
         </div>
 
-        <div class="ribbon-controls">
+        <div class="ribbon-controls" id="ribbon-controls">
           <div class="theme-switch" role="group" aria-label="Theme mode">
             <button type="button" class="theme-btn" data-theme-choice="light">Light</button>
             <button type="button" class="theme-btn" data-theme-choice="dark">Dark</button>
@@ -130,7 +144,7 @@
             + Add another row
           </button>
           <p class="doc-note">
-            Entries auto-save as you fill them. Use <strong>Edit</strong> to update a line or <strong>Delete</strong> to remove it.
+            Days calculate and auto-save automatically as you enter dates. Use <strong>Edit</strong> to jump to a line or <strong>Delete</strong> to remove it.
           </p>
         </div>
       </article>

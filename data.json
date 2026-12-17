@@ -7,29 +7,19 @@
         "id": "bd05b9e8-01e4-4f75-99fa-3817c9e5528f",
         "name": "Aarav Mehta Updated",
         "comeDate": "2026-12-01",
-        "goingDate": "2026-12-15",
-        "editing": false
+        "goingDate": "2026-12-15"
       },
       {
         "id": "4a491e7b-c619-4338-b8fc-879941ee977f",
         "name": "Priya Nair",
         "comeDate": "2026-12-05",
-        "goingDate": "2026-12-09",
-        "editing": false
+        "goingDate": "2026-12-09"
       },
       {
         "id": "746b62c2-9515-4c2a-a262-136d65253b3e",
         "name": "Kiran Desai",
         "comeDate": "2026-12-01",
-        "goingDate": "2026-12-06",
-        "editing": false
-      },
-      {
-        "id": "1b20218d-6386-43d7-a822-fecb9cc20971",
-        "name": "",
-        "comeDate": "",
-        "goingDate": "",
-        "editing": true
+        "goingDate": "2026-12-06"
       }
     ]
   }

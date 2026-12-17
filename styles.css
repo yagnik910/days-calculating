@@ -259,6 +259,23 @@ body {
   border: 1px solid var(--success-border);
   padding: 2px 8px;
   border-radius: 999px;
+  white-space: nowrap;
+}
+
+.mobile-menu-btn {
+  display: none;
+  width: 36px;
+  height: 36px;
+  border: 1px solid var(--border-control);
+  background: var(--surface-control);
+  color: var(--ink);
+  border-radius: 7px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.mobile-menu-btn:hover {
+  background: var(--surface-control-hover);
 }
 
 .ribbon-controls {
@@ -458,11 +475,11 @@ body {
 }
 
 .col-name {
-  width: 25%;
+  width: 27%;
 }
 
 .col-date {
-  width: 18%;
+  width: 19%;
 }
 
 .col-days {
@@ -471,7 +488,7 @@ body {
 }
 
 .col-act {
-  width: 174px;
+  width: 144px;
   text-align: center !important;
   white-space: nowrap;
 }
@@ -653,6 +670,10 @@ body {
 
 /* Tablet (641px - 1024px) */
 @media (max-width: 1024px) {
+  .ribbon {
+    position: static;
+  }
+
   .ribbon-inner {
     padding: 10px 16px;
   }
@@ -692,7 +713,7 @@ body {
   }
 
   .col-act {
-    width: 146px;
+    width: 132px;
   }
 
   .cell-input,
@@ -706,20 +727,52 @@ body {
   }
 }
 
-/* Mobile (<= 640px): stacked row cards for comfortable touch & zero horizontal scroll */
+/* Mobile (<= 640px): compact single-line header + collapsible 3-line menu + stacked row cards */
 @media (max-width: 640px) {
+  .ribbon {
+    position: sticky;
+    top: 0;
+  }
+
   .ribbon-inner {
-    padding: 10px 12px;
-    gap: 10px;
+    padding: 9px 12px;
+    gap: 0;
   }
 
   .ribbon-brand {
     width: 100%;
+    flex-wrap: nowrap;
+    gap: 8px;
     justify-content: flex-start;
+  }
+
+  .ribbon-title-wrap {
+    min-width: 0;
+    flex: 1;
+  }
+
+  .ribbon-title {
+    font-size: 0.92rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .autosave-pill {
     margin-left: auto;
+    font-size: 0.72rem;
+    padding: 2px 7px;
+  }
+
+  .mobile-menu-btn {
+    display: inline-grid;
+    place-items: center;
+  }
+
+  .ribbon.menu-open .mobile-menu-btn {
+    border-color: var(--word-blue);
+    color: var(--word-blue);
+    background: var(--word-blue-soft);
   }
 
   .ribbon-sub {
@@ -727,10 +780,18 @@ body {
   }
 
   .ribbon-controls {
+    display: none;
     width: 100%;
     flex-direction: column;
     align-items: stretch;
     gap: 8px;
+    margin-top: 10px;
+    padding-top: 10px;
+    border-top: 1px solid var(--ribbon-border);
+  }
+
+  .ribbon.menu-open .ribbon-controls {
+    display: flex;
   }
 
   .theme-switch {

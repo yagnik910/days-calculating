@@ -21,6 +21,9 @@
   const docSubtitleInput = document.getElementById("doc-subtitle");
   const metaToday = document.getElementById("meta-today");
   const autosaveStatus = document.getElementById("autosave-status");
+  const ribbonEl = document.querySelector(".ribbon");
+  const mobileMenuBtn = document.getElementById("mobile-menu-btn");
+  const ribbonControls = document.getElementById("ribbon-controls");
 
   const addRowBtn = document.getElementById("add-row-btn");
   const inlineAddRowBtn = document.getElementById("inline-add-row-btn");
@@ -53,7 +56,6 @@
   let themeChoice = loadThemeChoice();
   let isUnlocked = false;
   let state = loadSheetState();
-  const editSnapshots = new Map();
   let pendingDeleteAction = null;
   let autosaveTimer = null;
 
@@ -210,7 +212,7 @@
   }
 
   /* ---------------- Data & Persistence ---------------- */
-  function createEmptyRow(editing = true) {
+  function createEmptyRow() {
     return {
       id:
         typeof crypto !== "undefined" && crypto.randomUUID
@@ -219,12 +221,7 @@
       name: "",
       comeDate: "",
       goingDate: "",
-      editing,
     };
-  }
-
-  function isRowComplete(row) {
-    return Boolean(row.name.trim() && row.comeDate && row.goingDate);
   }
 
   function hasAnyRowData(row) {
@@ -244,21 +241,12 @@
         typeof parsed.subtitle === "string"
           ? parsed.subtitle
           : "Side-by-side schedule for Name, Coming Date, Going Date, and Calculated Days",
-      rows: parsed.rows.map((r) => {
-        const normalized = {
-          id: r.id || createEmptyRow().id,
-          name: String(r.name ?? ""),
-          comeDate: String(r.comeDate ?? ""),
-          goingDate: String(r.goingDate ?? ""),
-          editing: false,
-        };
-        // Keep incomplete rows editable; complete rows auto-saved in display mode
-        normalized.editing =
-          !isRowComplete(normalized) && !hasAnyRowData(normalized)
-            ? Boolean(r.editing)
-            : !isRowComplete(normalized);
-        return normalized;
-      }),
+      rows: parsed.rows.map((r) => ({
+        id: r.id || createEmptyRow().id,
+        name: String(r.name ?? ""),
+        comeDate: String(r.comeDate ?? ""),
+        goingDate: String(r.goingDate ?? ""),
+      })),
     };
   }
 
@@ -280,9 +268,7 @@
       title: "Leave & Return Tracker",
       subtitle:
         "Side-by-side schedule for Name, Coming Date, Going Date, and Calculated Days",
-      rows: Array.from({ length: DEFAULT_ROW_COUNT }, (_, i) =>
-        createEmptyRow(i === 0)
-      ),
+      rows: Array.from({ length: DEFAULT_ROW_COUNT }, () => createEmptyRow()),
     };
   }
 
@@ -395,9 +381,8 @@
     modalPreview.hidden = false;
 
     pendingDeleteAction = () => {
-      editSnapshots.delete(row.id);
       if (state.rows.length === 1) {
-        state.rows = [createEmptyRow(true)];
+        state.rows = [createEmptyRow()];
       } else {
         state.rows = state.rows.filter((r) => r.id !== row.id);
       }
@@ -418,9 +403,8 @@
     modalPreview.innerHTML = "";
 
     pendingDeleteAction = () => {
-      editSnapshots.clear();
-      state.rows = Array.from({ length: DEFAULT_ROW_COUNT }, (_, i) =>
-        createEmptyRow(i === 0)
+      state.rows = Array.from({ length: DEFAULT_ROW_COUNT }, () =>
+        createEmptyRow()
       );
       saveSheetState();
       renderTable();
@@ -449,40 +433,15 @@
     passcodeModal.hidden = true;
   }
 
-  /* ---------------- Row Editing & Auto-Save ---------------- */
-  function startRowEdit(row, rowIndex) {
-    editSnapshots.set(row.id, {
-      name: row.name,
-      comeDate: row.comeDate,
-      goingDate: row.goingDate,
-    });
-    row.editing = true;
-    saveSheetState();
-    renderTable();
-
+  /* ---------------- Row Rendering & Auto-Save ---------------- */
+  function focusRowForEdit(rowIndex) {
     const tr = sheetTbody.children[rowIndex];
-    const firstInput = tr?.querySelector("input");
-    firstInput?.focus();
-  }
-
-  function saveRowEdit(row) {
-    editSnapshots.delete(row.id);
-    row.editing = false;
-    saveSheetState();
-    renderTable();
-  }
-
-  function cancelRowEdit(row) {
-    const snapshot = editSnapshots.get(row.id);
-    if (snapshot) {
-      row.name = snapshot.name;
-      row.comeDate = snapshot.comeDate;
-      row.goingDate = snapshot.goingDate;
-      editSnapshots.delete(row.id);
+    if (!tr) return;
+    const nameInput = tr.querySelector("input[type='text']");
+    if (nameInput) {
+      nameInput.focus();
+      nameInput.select();
     }
-    row.editing = false;
-    saveSheetState();
-    renderTable();
   }
 
   function renderTable() {
@@ -492,9 +451,6 @@
     state.rows.forEach((row, index) => {
       const tr = document.createElement("tr");
       tr.dataset.rowId = row.id;
-      if (row.editing) {
-        tr.classList.add("row-editing");
-      }
 
       const tdNum = document.createElement("td");
       tdNum.className = "row-num-cell";
@@ -503,15 +459,64 @@
 
       const tdName = document.createElement("td");
       tdName.dataset.label = "Name";
+      const nameInput = document.createElement("input");
+      nameInput.type = "text";
+      nameInput.className = "cell-input";
+      nameInput.placeholder = "Enter name...";
+      nameInput.value = row.name;
+      nameInput.setAttribute("aria-label", `Row ${index + 1} Name`);
+      tdName.appendChild(nameInput);
+
       const tdCome = document.createElement("td");
       tdCome.dataset.label = "Coming Date";
+      const comeInput = document.createElement("input");
+      comeInput.type = "date";
+      comeInput.className = "cell-input";
+      comeInput.value = row.comeDate;
+      comeInput.setAttribute("aria-label", `Row ${index + 1} Coming Date`);
+      tdCome.appendChild(comeInput);
+
       const tdGoing = document.createElement("td");
       tdGoing.dataset.label = "Going Date";
+      const goingInput = document.createElement("input");
+      goingInput.type = "date";
+      goingInput.className = "cell-input";
+      goingInput.value = row.goingDate;
+      goingInput.setAttribute("aria-label", `Row ${index + 1} Going Date`);
+      tdGoing.appendChild(goingInput);
 
       const tdDays = document.createElement("td");
       tdDays.className = "days-cell";
       tdDays.dataset.label = "Day Calculated";
       updateDaysCell(tdDays, row);
+
+      nameInput.addEventListener("input", () => {
+        row.name = nameInput.value;
+        saveSheetState();
+      });
+
+      const handleDateChange = () => {
+        row.comeDate = comeInput.value;
+        row.goingDate = goingInput.value;
+        updateDaysCell(tdDays, row);
+        saveSheetState();
+      };
+
+      comeInput.addEventListener("input", handleDateChange);
+      comeInput.addEventListener("change", handleDateChange);
+      goingInput.addEventListener("input", handleDateChange);
+      goingInput.addEventListener("change", handleDateChange);
+
+      goingInput.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          if (index === state.rows.length - 1) {
+            addRow(true);
+          } else {
+            focusRowForEdit(index + 1);
+          }
+        }
+      });
 
       const tdAct = document.createElement("td");
       tdAct.className = "actions-cell no-print";
@@ -519,168 +524,21 @@
       const actWrap = document.createElement("div");
       actWrap.className = "row-actions-wrap";
 
-      if (row.editing) {
-        let suppressAutoSave = false;
+      const editBtn = document.createElement("button");
+      editBtn.type = "button";
+      editBtn.className = "row-action-btn edit";
+      editBtn.textContent = "Edit";
+      editBtn.setAttribute("aria-label", `Edit line ${index + 1}`);
+      editBtn.addEventListener("click", () => focusRowForEdit(index));
 
-        const nameInput = document.createElement("input");
-        nameInput.type = "text";
-        nameInput.className = "cell-input";
-        nameInput.placeholder = "Enter name...";
-        nameInput.value = row.name;
-        nameInput.setAttribute("aria-label", `Row ${index + 1} Name`);
-        tdName.appendChild(nameInput);
+      const delBtn = document.createElement("button");
+      delBtn.type = "button";
+      delBtn.className = "row-action-btn delete";
+      delBtn.textContent = "Delete";
+      delBtn.setAttribute("aria-label", `Delete line ${index + 1}`);
+      delBtn.addEventListener("click", () => openDeleteRowPopup(row, index + 1));
 
-        const comeInput = document.createElement("input");
-        comeInput.type = "date";
-        comeInput.className = "cell-input";
-        comeInput.value = row.comeDate;
-        comeInput.setAttribute("aria-label", `Row ${index + 1} Coming Date`);
-        tdCome.appendChild(comeInput);
-
-        const goingInput = document.createElement("input");
-        goingInput.type = "date";
-        goingInput.className = "cell-input";
-        goingInput.value = row.goingDate;
-        goingInput.setAttribute("aria-label", `Row ${index + 1} Going Date`);
-        tdGoing.appendChild(goingInput);
-
-        nameInput.addEventListener("input", () => {
-          row.name = nameInput.value;
-          saveSheetState();
-        });
-
-        const handleDateChange = () => {
-          row.comeDate = comeInput.value;
-          row.goingDate = goingInput.value;
-          updateDaysCell(tdDays, row);
-          saveSheetState();
-        };
-
-        comeInput.addEventListener("input", handleDateChange);
-        comeInput.addEventListener("change", handleDateChange);
-        goingInput.addEventListener("input", handleDateChange);
-        goingInput.addEventListener("change", handleDateChange);
-
-        const handleKeyDown = (e) => {
-          if (e.key === "Enter") {
-            e.preventDefault();
-            saveRowEdit(row);
-          } else if (e.key === "Escape" && editSnapshots.has(row.id)) {
-            e.preventDefault();
-            cancelRowEdit(row);
-          }
-        };
-
-        nameInput.addEventListener("keydown", handleKeyDown);
-        goingInput.addEventListener("keydown", handleKeyDown);
-
-        // Auto-save when focus leaves this row once all 3 fields are filled
-        tr.addEventListener("focusout", () => {
-          setTimeout(() => {
-            if (
-              suppressAutoSave ||
-              !isUnlocked ||
-              !row.editing ||
-              !confirmModal.hidden ||
-              !passcodeModal.hidden
-            ) {
-              return;
-            }
-            if (
-              document.activeElement &&
-              tr.contains(document.activeElement)
-            ) {
-              return;
-            }
-            if (isRowComplete(row)) {
-              saveRowEdit(row);
-            }
-          }, 120);
-        });
-
-        const saveBtn = document.createElement("button");
-        saveBtn.type = "button";
-        saveBtn.className = "row-action-btn save";
-        saveBtn.textContent = "Save";
-        saveBtn.addEventListener("mousedown", () => {
-          suppressAutoSave = true;
-        });
-        saveBtn.addEventListener("click", () => saveRowEdit(row));
-        actWrap.appendChild(saveBtn);
-
-        if (editSnapshots.has(row.id)) {
-          const cancelBtn = document.createElement("button");
-          cancelBtn.type = "button";
-          cancelBtn.className = "row-action-btn";
-          cancelBtn.textContent = "Cancel";
-          cancelBtn.addEventListener("mousedown", () => {
-            suppressAutoSave = true;
-          });
-          cancelBtn.addEventListener("click", () => cancelRowEdit(row));
-          actWrap.appendChild(cancelBtn);
-        }
-
-        const delBtn = document.createElement("button");
-        delBtn.type = "button";
-        delBtn.className = "row-action-btn delete";
-        delBtn.textContent = "Delete";
-        delBtn.setAttribute("aria-label", `Delete line ${index + 1}`);
-        delBtn.addEventListener("mousedown", () => {
-          suppressAutoSave = true;
-        });
-        delBtn.addEventListener("click", () => {
-          suppressAutoSave = false;
-          openDeleteRowPopup(row, index + 1);
-        });
-        actWrap.appendChild(delBtn);
-      } else {
-        const nameDiv = document.createElement("div");
-        nameDiv.className = "cell-display";
-        if (row.name.trim()) {
-          nameDiv.textContent = row.name;
-        } else {
-          nameDiv.classList.add("muted");
-          nameDiv.textContent = "—";
-        }
-        tdName.appendChild(nameDiv);
-
-        const comeDiv = document.createElement("div");
-        comeDiv.className = "cell-display";
-        if (row.comeDate) {
-          comeDiv.textContent = formatDisplayDate(row.comeDate);
-        } else {
-          comeDiv.classList.add("muted");
-          comeDiv.textContent = "—";
-        }
-        tdCome.appendChild(comeDiv);
-
-        const goingDiv = document.createElement("div");
-        goingDiv.className = "cell-display";
-        if (row.goingDate) {
-          goingDiv.textContent = formatDisplayDate(row.goingDate);
-        } else {
-          goingDiv.classList.add("muted");
-          goingDiv.textContent = "—";
-        }
-        tdGoing.appendChild(goingDiv);
-
-        const editBtn = document.createElement("button");
-        editBtn.type = "button";
-        editBtn.className = "row-action-btn edit";
-        editBtn.textContent = "Edit";
-        editBtn.setAttribute("aria-label", `Edit line ${index + 1}`);
-        editBtn.addEventListener("click", () => startRowEdit(row, index));
-
-        const delBtn = document.createElement("button");
-        delBtn.type = "button";
-        delBtn.className = "row-action-btn delete";
-        delBtn.textContent = "Delete";
-        delBtn.setAttribute("aria-label", `Delete line ${index + 1}`);
-        delBtn.addEventListener("click", () => openDeleteRowPopup(row, index + 1));
-
-        actWrap.append(editBtn, delBtn);
-      }
-
+      actWrap.append(editBtn, delBtn);
       tdAct.appendChild(actWrap);
       tr.append(tdNum, tdName, tdCome, tdGoing, tdDays, tdAct);
       sheetTbody.appendChild(tr);
@@ -688,13 +546,11 @@
   }
 
   function addRow(focusNewRow = true) {
-    state.rows.push(createEmptyRow(true));
+    state.rows.push(createEmptyRow());
     saveSheetState();
     renderTable();
     if (focusNewRow) {
-      const lastRow = sheetTbody.lastElementChild;
-      const firstInput = lastRow?.querySelector("input");
-      firstInput?.focus();
+      focusRowForEdit(state.rows.length - 1);
     }
   }
 
@@ -853,6 +709,27 @@
     saveSheetState();
   });
 
+  function closeMobileMenu() {
+    if (!ribbonEl || !mobileMenuBtn) return;
+    ribbonEl.classList.remove("menu-open");
+    mobileMenuBtn.setAttribute("aria-expanded", "false");
+  }
+
+  if (mobileMenuBtn && ribbonEl) {
+    mobileMenuBtn.addEventListener("click", () => {
+      const open = ribbonEl.classList.toggle("menu-open");
+      mobileMenuBtn.setAttribute("aria-expanded", String(open));
+    });
+  }
+
+  if (ribbonControls) {
+    ribbonControls.addEventListener("click", (e) => {
+      if (e.target.closest(".tool-btn")) {
+        closeMobileMenu();
+      }
+    });
+  }
+
   addRowBtn.addEventListener("click", () => addRow(true));
   inlineAddRowBtn.addEventListener("click", () => addRow(true));
   downloadDocBtn.addEventListener("click", downloadWordDoc);
@@ -860,7 +737,10 @@
   exportCsvBtn.addEventListener("click", exportCsv);
   clearAllBtn.addEventListener("click", openClearAllPopup);
   changePasscodeBtn.addEventListener("click", openPasscodeModal);
-  lockBtn.addEventListener("click", lockApp);
+  lockBtn.addEventListener("click", () => {
+    closeMobileMenu();
+    lockApp();
+  });
 
   modalCancelBtn.addEventListener("click", closeModal);
   modalConfirmBtn.addEventListener("click", () => {
@@ -927,8 +807,19 @@
     }
   });
 
+  document.addEventListener("click", (e) => {
+    if (
+      ribbonEl &&
+      ribbonEl.classList.contains("menu-open") &&
+      !ribbonEl.contains(e.target)
+    ) {
+      closeMobileMenu();
+    }
+  });
+
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
+      closeMobileMenu();
       if (!confirmModal.hidden) closeModal();
       if (!passcodeModal.hidden) closePasscodeModal();
     }
