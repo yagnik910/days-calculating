@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="auto">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Leave &amp; Return Tracker</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Carlito:ital,wght@0,400;0,700;1,400&family=DM+Sans:wght@500;600;700&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- Passcode Lock Screen (shown until unlocked; all app UI & data stay hidden) -->
+  <section class="lock-screen" id="lock-screen" aria-labelledby="lock-title">
+    <div class="lock-card">
+      <div class="lock-header-row">
+        <div class="lock-badge" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
+            <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+          </svg>
+        </div>
+        <div class="theme-switch compact" role="group" aria-label="Theme mode">
+          <button type="button" class="theme-btn" data-theme-choice="light">Light</button>
+          <button type="button" class="theme-btn" data-theme-choice="dark">Dark</button>
+          <button type="button" class="theme-btn active" data-theme-choice="auto">Auto</button>
+        </div>
+      </div>
+
+      <h1 class="lock-title" id="lock-title">Leave &amp; Return Tracker</h1>
+      <p class="lock-desc">Enter your passcode to view and manage your records.</p>
+
+      <form id="unlock-form" class="lock-form" novalidate>
+        <label class="sr-only" for="passcode-input">Passcode</label>
+        <input
+          id="passcode-input"
+          class="lock-input"
+          type="password"
+          inputmode="numeric"
+          autocomplete="current-password"
+          placeholder="Enter passcode"
+          required
+        />
+        <p class="lock-error" id="lock-error" role="alert" hidden></p>
+        <button type="submit" class="tool-btn primary lock-submit">Unlock</button>
+      </form>
+    </div>
+  </section>
+
+  <!-- Protected App Container (hidden until passcode is verified) -->
+  <div id="app-shell" hidden>
+    <!-- Compact Word-like Top Ribbon / Toolbar (hidden when printing) -->
+    <header class="ribbon no-print">
+      <div class="ribbon-inner">
+        <div class="ribbon-brand">
+          <span class="word-badge" aria-hidden="true">W</span>
+          <div>
+            <span class="ribbon-title">Leave &amp; Return Tracker</span>
+            <span class="ribbon-sub">Side-by-side Coming &amp; Going Day Calculator</span>
+          </div>
+          <span class="autosave-pill" id="autosave-status" aria-live="polite">Auto-saved</span>
+        </div>
+
+        <div class="ribbon-controls">
+          <div class="theme-switch" role="group" aria-label="Theme mode">
+            <button type="button" class="theme-btn" data-theme-choice="light">Light</button>
+            <button type="button" class="theme-btn" data-theme-choice="dark">Dark</button>
+            <button type="button" class="theme-btn active" data-theme-choice="auto">Auto</button>
+          </div>
+
+          <div class="ribbon-actions">
+            <button type="button" class="tool-btn primary" id="add-row-btn">+ Add Row</button>
+            <button type="button" class="tool-btn" id="download-doc-btn">Download Word (.doc)</button>
+            <button type="button" class="tool-btn" id="print-btn">Print / PDF</button>
+            <button type="button" class="tool-btn" id="export-csv-btn">Export CSV</button>
+            <button type="button" class="tool-btn" id="change-passcode-btn">Passcode</button>
+            <button type="button" class="tool-btn" id="lock-btn">Lock</button>
+            <button type="button" class="tool-btn danger" id="clear-all-btn">Clear</button>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <!-- MS Word Print-Layout Canvas -->
+    <main class="doc-canvas">
+      <article class="doc-page" aria-label="Day Calculation Document">
+        <div class="doc-header">
+          <div class="doc-title-block">
+            <div
+              id="doc-title"
+              class="doc-title-input"
+              contenteditable="true"
+              role="textbox"
+              aria-label="Document title"
+            >Leave &amp; Return Tracker</div>
+            <div
+              id="doc-subtitle"
+              class="doc-subtitle-input"
+              contenteditable="true"
+              role="textbox"
+              aria-label="Document subtitle"
+            >Side-by-side schedule for Name, Coming Date, Going Date, and Calculated Days</div>
+          </div>
+          <div class="doc-meta">
+            <div><span class="meta-label">Date:</span> <span id="meta-today"></span></div>
+          </div>
+        </div>
+
+        <div class="word-table-wrap">
+          <table class="word-table" id="word-table">
+            <thead>
+              <tr>
+                <th class="col-num">#</th>
+                <th class="col-name">Name</th>
+                <th class="col-date">Coming Date</th>
+                <th class="col-date">Going Date</th>
+                <th class="col-days">Day Calculated</th>
+                <th class="col-act no-print">Actions</th>
+              </tr>
+            </thead>
+            <tbody id="sheet-tbody"></tbody>
+          </table>
+        </div>
+
+        <div class="doc-footer-bar">
+          <button type="button" class="inline-add-btn no-print" id="inline-add-row-btn">
+            + Add another row
+          </button>
+          <p class="doc-note">
+            Entries auto-save as you fill them. Use <strong>Edit</strong> to update a line or <strong>Delete</strong> to remove it.
+          </p>
+        </div>
+      </article>
+    </main>
+  </div>
+
+  <!-- Delete Confirmation Popup Modal -->
+  <div
+    class="modal-backdrop no-print"
+    id="confirm-modal"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="confirm-modal-title"
+    aria-describedby="confirm-modal-desc"
+    hidden
+  >
+    <div class="modal-card">
+      <div class="modal-icon" aria-hidden="true">!</div>
+      <h2 class="modal-title" id="confirm-modal-title">Delete this line?</h2>
+      <p class="modal-desc" id="confirm-modal-desc">
+        Do you want to delete this whole line? This action cannot be undone.
+      </p>
+      <div class="modal-preview" id="confirm-modal-preview"></div>
+      <div class="modal-actions">
+        <button type="button" class="tool-btn" id="modal-cancel-btn">Cancel</button>
+        <button type="button" class="tool-btn danger-solid" id="modal-confirm-btn">
+          Yes, Delete Whole Line
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Change Passcode Modal -->
+  <div
+    class="modal-backdrop no-print"
+    id="passcode-modal"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="passcode-modal-title"
+    hidden
+  >
+    <div class="modal-card">
+      <h2 class="modal-title" id="passcode-modal-title">Change Passcode</h2>
+      <p class="modal-desc">Update the passcode required to open Leave &amp; Return Tracker.</p>
+      <form id="change-passcode-form" class="passcode-form" novalidate>
+        <label class="field-label" for="current-passcode">Current Passcode</label>
+        <input id="current-passcode" class="modal-input" type="password" required />
+
+        <label class="field-label" for="new-passcode">New Passcode</label>
+        <input id="new-passcode" class="modal-input" type="password" minlength="4" placeholder="At least 4 characters" required />
+
+        <label class="field-label" for="confirm-new-passcode">Confirm New Passcode</label>
+        <input id="confirm-new-passcode" class="modal-input" type="password" minlength="4" required />
+
+        <p class="lock-error" id="passcode-modal-error" role="alert" hidden></p>
+
+        <div class="modal-actions">
+          <button type="button" class="tool-btn" id="passcode-cancel-btn">Cancel</button>
+          <button type="submit" class="tool-btn primary">Update Passcode</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
