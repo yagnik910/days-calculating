@@ -1,25 +1,22 @@
 {
   "sheet": {
     "title": "Leave & Return Tracker",
-    "subtitle": "Side-by-side schedule for Name, Coming Date, Going Date, and Calculated Days",
+    "subtitle": "Side-by-side schedule for Name, Coming Date, and Days Until Today",
     "rows": [
       {
         "id": "bd05b9e8-01e4-4f75-99fa-3817c9e5528f",
         "name": "Aarav Mehta Updated",
-        "comeDate": "2026-12-01",
-        "goingDate": "2026-12-15"
+        "comeDate": "2026-12-01"
       },
       {
         "id": "4a491e7b-c619-4338-b8fc-879941ee977f",
         "name": "Priya Nair",
-        "comeDate": "2026-12-05",
-        "goingDate": "2026-12-09"
+        "comeDate": "2026-12-05"
       },
       {
         "id": "746b62c2-9515-4c2a-a262-136d65253b3e",
         "name": "Kiran Desai",
-        "comeDate": "2026-12-01",
-        "goingDate": "2026-12-06"
+        "comeDate": "2026-12-01"
       }
     ]
   }

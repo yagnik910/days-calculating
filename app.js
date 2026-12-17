@@ -220,12 +220,11 @@
           : `${Date.now()}-${Math.random().toString(16).slice(2)}`,
       name: "",
       comeDate: "",
-      goingDate: "",
     };
   }
 
   function hasAnyRowData(row) {
-    return Boolean(row.name.trim() || row.comeDate || row.goingDate);
+    return Boolean(row.name.trim() || row.comeDate);
   }
 
   function normalizeSheetData(parsed) {
@@ -235,17 +234,21 @@
       parsed.title !== "Calculating Days"
         ? parsed.title
         : "Leave & Return Tracker";
+    const oldSubtitles = new Set([
+      "Side-by-side schedule for Name, Coming Date, Going Date, and Calculated Days",
+      "",
+    ]);
+    const rawSubtitle =
+      typeof parsed.subtitle === "string" && !oldSubtitles.has(parsed.subtitle)
+        ? parsed.subtitle
+        : "Side-by-side schedule for Name, Coming Date, and Days Until Today";
     return {
       title: rawTitle,
-      subtitle:
-        typeof parsed.subtitle === "string"
-          ? parsed.subtitle
-          : "Side-by-side schedule for Name, Coming Date, Going Date, and Calculated Days",
+      subtitle: rawSubtitle,
       rows: parsed.rows.map((r) => ({
         id: r.id || createEmptyRow().id,
         name: String(r.name ?? ""),
         comeDate: String(r.comeDate ?? ""),
-        goingDate: String(r.goingDate ?? ""),
       })),
     };
   }
@@ -267,7 +270,7 @@
     return {
       title: "Leave & Return Tracker",
       subtitle:
-        "Side-by-side schedule for Name, Coming Date, Going Date, and Calculated Days",
+        "Side-by-side schedule for Name, Coming Date, and Days Until Today",
       rows: Array.from({ length: DEFAULT_ROW_COUNT }, () => createEmptyRow()),
     };
   }
@@ -322,21 +325,29 @@
     }).format(new Date(utc));
   }
 
-  function calculateRowDays(comeDate, goingDate) {
+  function calculateRowDays(comeDate) {
     const comeUtc = parseUtcDate(comeDate);
-    const goingUtc = parseUtcDate(goingDate);
-    if (comeUtc === null || goingUtc === null) {
+    const todayUtc = parseUtcDate(todayIsoLocal());
+    if (comeUtc === null || todayUtc === null) {
       return { status: "empty" };
     }
-    const days = Math.round((goingUtc - comeUtc) / MS_PER_DAY);
+    const days = Math.round((todayUtc - comeUtc) / MS_PER_DAY);
     if (days < 0) {
-      return { status: "invalid" };
+      return { status: "future", daysAhead: Math.abs(days) };
     }
     return { status: "valid", days };
   }
 
+  function formatDayLabel(calc) {
+    if (calc.status === "empty") return "—";
+    if (calc.status === "future") {
+      return `In ${calc.daysAhead} ${calc.daysAhead === 1 ? "day" : "days"}`;
+    }
+    return `${calc.days} ${calc.days === 1 ? "day" : "days"}`;
+  }
+
   function updateDaysCell(cellEl, row) {
-    const calc = calculateRowDays(row.comeDate, row.goingDate);
+    const calc = calculateRowDays(row.comeDate);
     cellEl.innerHTML = "";
 
     const main = document.createElement("span");
@@ -345,11 +356,11 @@
     if (calc.status === "empty") {
       main.classList.add("empty");
       main.textContent = "—";
-    } else if (calc.status === "invalid") {
-      main.classList.add("invalid");
-      main.textContent = "Going < Coming";
+    } else if (calc.status === "future") {
+      main.classList.add("future");
+      main.textContent = formatDayLabel(calc);
     } else {
-      main.textContent = `${calc.days} ${calc.days === 1 ? "day" : "days"}`;
+      main.textContent = formatDayLabel(calc);
     }
 
     cellEl.appendChild(main);
@@ -357,13 +368,8 @@
 
   /* ---------------- Modals ---------------- */
   function openDeleteRowPopup(row, rowNumber) {
-    const calc = calculateRowDays(row.comeDate, row.goingDate);
-    const daySummary =
-      calc.status === "valid"
-        ? `${calc.days} ${calc.days === 1 ? "day" : "days"}`
-        : calc.status === "invalid"
-          ? "Invalid dates"
-          : "—";
+    const calc = calculateRowDays(row.comeDate);
+    const daySummary = formatDayLabel(calc);
 
     modalTitle.textContent = "Delete this whole line?";
     modalDesc.textContent =
@@ -376,7 +382,7 @@
     const details = document.createElement("div");
     details.textContent = `Name: ${row.name.trim() || "—"} | Coming: ${
       row.comeDate ? formatDisplayDate(row.comeDate) : "—"
-    } | Going: ${row.goingDate ? formatDisplayDate(row.goingDate) : "—"} | Days: ${daySummary}`;
+    } | Days: ${daySummary}`;
     modalPreview.append(lineStrong, details);
     modalPreview.hidden = false;
 
@@ -476,15 +482,6 @@
       comeInput.setAttribute("aria-label", `Row ${index + 1} Coming Date`);
       tdCome.appendChild(comeInput);
 
-      const tdGoing = document.createElement("td");
-      tdGoing.dataset.label = "Going Date";
-      const goingInput = document.createElement("input");
-      goingInput.type = "date";
-      goingInput.className = "cell-input";
-      goingInput.value = row.goingDate;
-      goingInput.setAttribute("aria-label", `Row ${index + 1} Going Date`);
-      tdGoing.appendChild(goingInput);
-
       const tdDays = document.createElement("td");
       tdDays.className = "days-cell";
       tdDays.dataset.label = "Day Calculated";
@@ -497,17 +494,14 @@
 
       const handleDateChange = () => {
         row.comeDate = comeInput.value;
-        row.goingDate = goingInput.value;
         updateDaysCell(tdDays, row);
         saveSheetState();
       };
 
       comeInput.addEventListener("input", handleDateChange);
       comeInput.addEventListener("change", handleDateChange);
-      goingInput.addEventListener("input", handleDateChange);
-      goingInput.addEventListener("change", handleDateChange);
 
-      goingInput.addEventListener("keydown", (e) => {
+      comeInput.addEventListener("keydown", (e) => {
         if (e.key === "Enter") {
           e.preventDefault();
           if (index === state.rows.length - 1) {
@@ -540,7 +534,7 @@
 
       actWrap.append(editBtn, delBtn);
       tdAct.appendChild(actWrap);
-      tr.append(tdNum, tdName, tdCome, tdGoing, tdDays, tdAct);
+      tr.append(tdNum, tdName, tdCome, tdDays, tdAct);
       sheetTbody.appendChild(tr);
     });
   }
@@ -569,20 +563,14 @@
 
     const bodyRowsHtml = rowsToExport
       .map((row, idx) => {
-        const calc = calculateRowDays(row.comeDate, row.goingDate);
-        let dayLabel = "—";
-        if (calc.status === "invalid") {
-          dayLabel = "Invalid (Going < Coming)";
-        } else if (calc.status === "valid") {
-          dayLabel = `${calc.days} ${calc.days === 1 ? "day" : "days"}`;
-        }
+        const calc = calculateRowDays(row.comeDate);
+        const dayLabel = formatDayLabel(calc);
 
         return `
           <tr>
             <td style="text-align:center;">${idx + 1}</td>
             <td>${escapeHtml(row.name.trim() || "—")}</td>
             <td>${escapeHtml(row.comeDate ? formatDisplayDate(row.comeDate) : "—")}</td>
-            <td>${escapeHtml(row.goingDate ? formatDisplayDate(row.goingDate) : "—")}</td>
             <td style="text-align:right;font-weight:bold;">${escapeHtml(dayLabel)}</td>
           </tr>
         `;
@@ -616,7 +604,6 @@
               <th style="width:40px;text-align:center;">#</th>
               <th>Name</th>
               <th>Coming Date</th>
-              <th>Going Date</th>
               <th style="text-align:right;">Day Calculated</th>
             </tr>
           </thead>
@@ -653,14 +640,13 @@
     const activeRows = state.rows.filter(hasAnyRowData);
     if (activeRows.length === 0) return;
 
-    const headers = ["Name", "Coming Date", "Going Date", "Day Calculated"];
+    const headers = ["Name", "Coming Date", "Day Calculated"];
     const lines = activeRows.map((row) => {
-      const calc = calculateRowDays(row.comeDate, row.goingDate);
+      const calc = calculateRowDays(row.comeDate);
       return [
         csvEscape(row.name.trim()),
         csvEscape(row.comeDate),
-        csvEscape(row.goingDate),
-        calc.status === "valid" ? calc.days : "",
+        csvEscape(calc.status === "empty" ? "" : formatDayLabel(calc)),
       ].join(",");
     });
 
@@ -824,6 +810,30 @@
       if (!passcodeModal.hidden) closePasscodeModal();
     }
   });
+
+  // Keep day counts synced with current date if day rolls over or tab regains focus
+  let currentTrackedDate = todayIsoLocal();
+  function refreshIfDateChanged() {
+    const latest = todayIsoLocal();
+    if (latest !== currentTrackedDate) {
+      currentTrackedDate = latest;
+      if (isUnlocked) {
+        metaToday.textContent = formatDisplayDate(latest);
+        Array.from(sheetTbody.children).forEach((tr, idx) => {
+          const tdDays = tr.querySelector(".days-cell");
+          if (tdDays && state.rows[idx]) {
+            updateDaysCell(tdDays, state.rows[idx]);
+          }
+        });
+      }
+    }
+  }
+
+  window.addEventListener("focus", refreshIfDateChanged);
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) refreshIfDateChanged();
+  });
+  setInterval(refreshIfDateChanged, 60_000);
 
   // Initialize theme and keep app locked until passcode is entered
   applyTheme(themeChoice);

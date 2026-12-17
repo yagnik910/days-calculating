@@ -470,25 +470,25 @@ body {
 }
 
 .col-num {
-  width: 40px;
+  width: 44px;
   text-align: center !important;
 }
 
 .col-name {
-  width: 27%;
+  width: 34%;
 }
 
 .col-date {
-  width: 19%;
+  width: 24%;
 }
 
 .col-days {
-  width: 15%;
+  width: 20%;
   text-align: right !important;
 }
 
 .col-act {
-  width: 144px;
+  width: 148px;
   text-align: center !important;
   white-space: nowrap;
 }
@@ -568,6 +568,11 @@ body {
 .days-main.invalid {
   color: var(--danger);
   font-size: 0.82rem;
+}
+
+.days-main.future {
+  color: var(--ink-muted);
+  font-size: 0.86rem;
 }
 
 .actions-cell {
@@ -697,7 +702,7 @@ body {
   }
 
   .col-num {
-    width: 34px;
+    width: 36px;
   }
 
   .col-name {
@@ -705,15 +710,15 @@ body {
   }
 
   .col-date {
-    width: 132px;
+    width: 165px;
   }
 
   .col-days {
-    width: 108px;
+    width: 130px;
   }
 
   .col-act {
-    width: 132px;
+    width: 136px;
   }
 
   .cell-input,
