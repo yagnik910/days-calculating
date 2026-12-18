@@ -5,6 +5,9 @@
   const PASSCODE_HASH_KEY = "calculatingdays.passcodeHash.v2";
   const LEGACY_PASSCODE_HASH_KEY = "calculatingdays.passcodeHash.v1";
   const DEFAULT_PASSCODE = "99246";
+  const SUPABASE_URL = "https://rsihrtkacqopkpbhlkbb.supabase.co";
+  const SUPABASE_PUBLISHABLE_KEY =
+    "sb_publishable_YlQhfm-dUKIBjFhb6QbV5g_e55OXZYl";
   const MS_PER_DAY = 86_400_000;
   const DEFAULT_ROW_COUNT = 3;
 
@@ -55,9 +58,12 @@
   const osDarkQuery = window.matchMedia("(prefers-color-scheme: dark)");
   let themeChoice = loadThemeChoice();
   let isUnlocked = false;
+  let activePasscode = null;
   let state = loadSheetState();
   let pendingDeleteAction = null;
-  let autosaveTimer = null;
+  let cloudSaveTimer = null;
+  let cloudSaveInFlight = false;
+  let cloudSyncQueue = Promise.resolve();
 
   /* ---------------- Theme Management ---------------- */
   function loadThemeChoice() {
@@ -122,6 +128,38 @@
 
   let serverSyncQueue = Promise.resolve();
 
+  async function supabaseRpc(fnName, params, keepalive = false) {
+    const headers = {
+      apikey: SUPABASE_PUBLISHABLE_KEY,
+      "Content-Type": "application/json",
+    };
+    if (!SUPABASE_PUBLISHABLE_KEY.startsWith("sb_")) {
+      headers.Authorization = `Bearer ${SUPABASE_PUBLISHABLE_KEY}`;
+    }
+
+    const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/${fnName}`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(params),
+      keepalive,
+    });
+
+    if (!res.ok) {
+      let msg = `Supabase error (${res.status})`;
+      try {
+        const errBody = await res.json();
+        if (errBody && errBody.message) {
+          msg = errBody.message;
+        }
+      } catch {
+        // Ignore error payload parse failure
+      }
+      throw new Error(msg);
+    }
+
+    return res.json();
+  }
+
   async function fetchServerStore() {
     try {
       const res = await fetch("/api/data", { cache: "no-store" });
@@ -143,7 +181,7 @@
         })
       )
       .catch(() => {
-        // Keep localStorage intact if server is temporarily unavailable
+        // Ignore if running statically without local server.py
       });
     return serverSyncQueue;
   }
@@ -157,40 +195,102 @@
         saved = store.passcodeHash;
       } else {
         saved = await hashPasscode(DEFAULT_PASSCODE);
-        syncToServer({ passcodeHash: saved });
       }
       localStorage.setItem(PASSCODE_HASH_KEY, saved);
     }
     return saved;
   }
 
-  async function verifyPasscode(candidate) {
+  async function verifyPasscodeLocal(candidate) {
     const stored = await getStoredPasscodeHash();
     const candidateHash = await hashPasscode(candidate);
     return stored === candidateHash;
   }
 
-  async function unlockApp() {
+  function setStatusPill(text, isOffline = false) {
+    if (!autosaveStatus) return;
+    autosaveStatus.textContent = text;
+    autosaveStatus.style.opacity = isOffline ? "0.8" : "1";
+  }
+
+  function queueCloudSave(passcode, snapshot) {
+    if (!passcode) return Promise.resolve();
+    cloudSaveInFlight = true;
+    setStatusPill("Syncing...");
+
+    cloudSyncQueue = cloudSyncQueue
+      .then(() =>
+        supabaseRpc("save_tracker_sheet", {
+          p_passcode: passcode,
+          p_sheet: snapshot,
+        })
+      )
+      .then(() => {
+        setStatusPill("Cloud synced");
+      })
+      .catch(() => {
+        setStatusPill("Saved locally", true);
+      })
+      .finally(() => {
+        cloudSaveInFlight = false;
+      });
+
+    return cloudSyncQueue;
+  }
+
+  async function unlockApp(enteredPasscode) {
     isUnlocked = true;
+    activePasscode = enteredPasscode;
     lockError.hidden = true;
     lockError.textContent = "";
     passcodeInput.value = "";
     lockScreen.hidden = true;
     appShell.hidden = false;
+    setStatusPill("Loading...");
 
-    const store = await fetchServerStore();
-    if (store && store.sheet && Array.isArray(store.sheet.rows) && store.sheet.rows.length > 0) {
-      const serverNormalized = normalizeSheetData(store.sheet);
-      const serverHasData = serverNormalized.rows.some(hasAnyRowData);
-      const localHasData = state.rows.some(hasAnyRowData);
-      if (serverHasData || !localHasData) {
-        state = serverNormalized;
-        localStorage.setItem(SHEET_KEY, JSON.stringify(state));
+    // Check local backup first (in case migrating existing local rows to cloud)
+    const localServerStore = await fetchServerStore();
+    if (
+      localServerStore &&
+      localServerStore.sheet &&
+      Array.isArray(localServerStore.sheet.rows) &&
+      localServerStore.sheet.rows.length > 0 &&
+      !state.rows.some(hasAnyRowData)
+    ) {
+      state = normalizeSheetData(localServerStore.sheet);
+      localStorage.setItem(SHEET_KEY, JSON.stringify(state));
+    }
+
+    try {
+      const cloudSheet = await supabaseRpc("get_tracker_sheet", {
+        p_passcode: enteredPasscode,
+      });
+
+      const cloudValid =
+        cloudSheet &&
+        typeof cloudSheet === "object" &&
+        Array.isArray(cloudSheet.rows) &&
+        cloudSheet.rows.length > 0;
+
+      if (cloudValid) {
+        const cloudNormalized = normalizeSheetData(cloudSheet);
+        const cloudHasData = cloudNormalized.rows.some(hasAnyRowData);
+        const localHasData = state.rows.some(hasAnyRowData);
+
+        if (cloudHasData || !localHasData) {
+          state = cloudNormalized;
+          localStorage.setItem(SHEET_KEY, JSON.stringify(state));
+          syncToServer({ sheet: state });
+        } else {
+          await queueCloudSave(enteredPasscode, state);
+        }
       } else {
-        syncToServer({ sheet: state });
+        await queueCloudSave(enteredPasscode, state);
       }
-    } else {
-      syncToServer({ sheet: state });
+
+      setStatusPill("Cloud synced");
+    } catch {
+      setStatusPill("Saved locally", true);
     }
 
     docTitleInput.textContent = state.title;
@@ -201,6 +301,9 @@
 
   function lockApp() {
     isUnlocked = false;
+    activePasscode = null;
+    clearTimeout(cloudSaveTimer);
+    cloudSaveTimer = null;
     closeModal();
     closePasscodeModal();
     sheetTbody.innerHTML = "";
@@ -275,19 +378,26 @@
     };
   }
 
-  function showAutosaveIndicator() {
-    if (!autosaveStatus) return;
-    autosaveStatus.textContent = "Saving...";
-    clearTimeout(autosaveTimer);
-    autosaveTimer = setTimeout(() => {
-      autosaveStatus.textContent = "Auto-saved";
-    }, 350);
-  }
-
-  function saveSheetState() {
+  function saveSheetState(immediate = false) {
     localStorage.setItem(SHEET_KEY, JSON.stringify(state));
-    showAutosaveIndicator();
     syncToServer({ sheet: state });
+
+    if (!isUnlocked || !activePasscode) return;
+
+    setStatusPill("Syncing...");
+    clearTimeout(cloudSaveTimer);
+
+    const snapshot = JSON.parse(JSON.stringify(state));
+    const passcodeSnapshot = activePasscode;
+
+    if (immediate) {
+      queueCloudSave(passcodeSnapshot, snapshot);
+    } else {
+      cloudSaveTimer = setTimeout(() => {
+        cloudSaveTimer = null;
+        queueCloudSave(passcodeSnapshot, snapshot);
+      }, 250);
+    }
   }
 
   /* ---------------- Date Calculations ---------------- */
@@ -392,7 +502,7 @@
       } else {
         state.rows = state.rows.filter((r) => r.id !== row.id);
       }
-      saveSheetState();
+      saveSheetState(true);
       renderTable();
     };
 
@@ -412,7 +522,7 @@
       state.rows = Array.from({ length: DEFAULT_ROW_COUNT }, () =>
         createEmptyRow()
       );
-      saveSheetState();
+      saveSheetState(true);
       renderTable();
     };
 
@@ -541,7 +651,7 @@
 
   function addRow(focusNewRow = true) {
     state.rows.push(createEmptyRow());
-    saveSheetState();
+    saveSheetState(true);
     renderTable();
     if (focusNewRow) {
       focusRowForEdit(state.rows.length - 1);
@@ -674,9 +784,30 @@
       return;
     }
 
-    const ok = await verifyPasscode(entered);
+    const submitBtn = unlockForm.querySelector("button[type='submit']");
+    if (submitBtn) {
+      submitBtn.disabled = true;
+      submitBtn.textContent = "Unlocking...";
+    }
+
+    let ok = false;
+    try {
+      ok = Boolean(
+        await supabaseRpc("verify_tracker_passcode", { p_passcode: entered })
+      );
+    } catch {
+      ok = await verifyPasscodeLocal(entered);
+    } finally {
+      if (submitBtn) {
+        submitBtn.disabled = false;
+        submitBtn.textContent = "Unlock";
+      }
+    }
+
     if (ok) {
-      await unlockApp();
+      const localHash = await hashPasscode(entered);
+      localStorage.setItem(PASSCODE_HASH_KEY, localHash);
+      await unlockApp(entered);
     } else {
       lockError.textContent = "Incorrect passcode. Please try again.";
       lockError.hidden = false;
@@ -756,13 +887,6 @@
     const next = newPasscodeInput.value;
     const confirm = confirmNewPasscodeInput.value;
 
-    if (!(await verifyPasscode(current))) {
-      passcodeModalError.textContent = "Current passcode is incorrect.";
-      passcodeModalError.hidden = false;
-      currentPasscodeInput.focus();
-      return;
-    }
-
     if (next.length < 4) {
       passcodeModalError.textContent =
         "New passcode must be at least 4 characters.";
@@ -778,6 +902,29 @@
       return;
     }
 
+    try {
+      await supabaseRpc("update_tracker_passcode", {
+        p_current_passcode: current,
+        p_new_passcode: next,
+      });
+    } catch (err) {
+      const message = err && err.message ? err.message : "";
+      if (message.toLowerCase().includes("incorrect")) {
+        passcodeModalError.textContent = "Current passcode is incorrect.";
+        passcodeModalError.hidden = false;
+        currentPasscodeInput.focus();
+        return;
+      }
+      // Fallback if offline
+      if (!(await verifyPasscodeLocal(current))) {
+        passcodeModalError.textContent = "Current passcode is incorrect.";
+        passcodeModalError.hidden = false;
+        currentPasscodeInput.focus();
+        return;
+      }
+    }
+
+    activePasscode = next;
     const nextHash = await hashPasscode(next);
     localStorage.setItem(PASSCODE_HASH_KEY, nextHash);
     syncToServer({ passcodeHash: nextHash });
@@ -785,7 +932,17 @@
   });
 
   window.addEventListener("pagehide", () => {
-    if (isUnlocked && navigator.sendBeacon) {
+    if (!isUnlocked || !activePasscode) return;
+    if (cloudSaveTimer) {
+      clearTimeout(cloudSaveTimer);
+      cloudSaveTimer = null;
+      supabaseRpc(
+        "save_tracker_sheet",
+        { p_passcode: activePasscode, p_sheet: state },
+        true
+      ).catch(() => {});
+    }
+    if (navigator.sendBeacon) {
       const blob = new Blob([JSON.stringify({ sheet: state })], {
         type: "application/json",
       });
@@ -829,9 +986,50 @@
     }
   }
 
-  window.addEventListener("focus", refreshIfDateChanged);
+  async function syncFromCloudOnFocus() {
+    if (
+      !isUnlocked ||
+      !activePasscode ||
+      cloudSaveTimer ||
+      cloudSaveInFlight ||
+      document.activeElement?.closest("#sheet-tbody")
+    ) {
+      return;
+    }
+    try {
+      const cloudSheet = await supabaseRpc("get_tracker_sheet", {
+        p_passcode: activePasscode,
+      });
+      if (
+        cloudSheet &&
+        typeof cloudSheet === "object" &&
+        Array.isArray(cloudSheet.rows) &&
+        cloudSheet.rows.length > 0
+      ) {
+        const normalized = normalizeSheetData(cloudSheet);
+        if (JSON.stringify(normalized) !== JSON.stringify(state)) {
+          state = normalized;
+          localStorage.setItem(SHEET_KEY, JSON.stringify(state));
+          docTitleInput.textContent = state.title;
+          docSubtitleInput.textContent = state.subtitle;
+          renderTable();
+        }
+        setStatusPill("Cloud synced");
+      }
+    } catch {
+      // Ignore transient offline focus refreshes
+    }
+  }
+
+  window.addEventListener("focus", () => {
+    refreshIfDateChanged();
+    syncFromCloudOnFocus();
+  });
   document.addEventListener("visibilitychange", () => {
-    if (!document.hidden) refreshIfDateChanged();
+    if (!document.hidden) {
+      refreshIfDateChanged();
+      syncFromCloudOnFocus();
+    }
   });
   setInterval(refreshIfDateChanged, 60_000);
 
