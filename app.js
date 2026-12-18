@@ -1,6 +1,5 @@
 (() => {
-  const SHEET_KEY = "calculatingdays.sheet.v1";
-  const LEGACY_SHEET_KEY = "staydays.sheet.v2";
+  const SHEET_KEY = "dayscalculating.sheet.v1";
   const THEME_KEY = "calculatingdays.theme.v1";
   const PASSCODE_HASH_KEY = "calculatingdays.passcodeHash.v2";
   const LEGACY_PASSCODE_HASH_KEY = "calculatingdays.passcodeHash.v1";
@@ -9,7 +8,7 @@
   const SUPABASE_PUBLISHABLE_KEY =
     "sb_publishable_YlQhfm-dUKIBjFhb6QbV5g_e55OXZYl";
   const MS_PER_DAY = 86_400_000;
-  const DEFAULT_ROW_COUNT = 3;
+  const DEFAULT_ROW_COUNT = 1;
 
   // Lock screen & shell elements
   const lockScreen = document.getElementById("lock-screen");
@@ -30,9 +29,7 @@
 
   const addRowBtn = document.getElementById("add-row-btn");
   const inlineAddRowBtn = document.getElementById("inline-add-row-btn");
-  const downloadDocBtn = document.getElementById("download-doc-btn");
   const printBtn = document.getElementById("print-btn");
-  const exportCsvBtn = document.getElementById("export-csv-btn");
   const changePasscodeBtn = document.getElementById("change-passcode-btn");
   const lockBtn = document.getElementById("lock-btn");
   const clearAllBtn = document.getElementById("clear-all-btn");
@@ -63,6 +60,9 @@
   let pendingDeleteAction = null;
   let cloudSaveTimer = null;
   let cloudSaveInFlight = false;
+  let cloudPullInFlight = false;
+  let liveSyncInterval = null;
+  let lastLocalEditAt = 0;
   let cloudSyncQueue = Promise.resolve();
 
   /* ---------------- Theme Management ---------------- */
@@ -273,17 +273,9 @@
         cloudSheet.rows.length > 0;
 
       if (cloudValid) {
-        const cloudNormalized = normalizeSheetData(cloudSheet);
-        const cloudHasData = cloudNormalized.rows.some(hasAnyRowData);
-        const localHasData = state.rows.some(hasAnyRowData);
-
-        if (cloudHasData || !localHasData) {
-          state = cloudNormalized;
-          localStorage.setItem(SHEET_KEY, JSON.stringify(state));
-          syncToServer({ sheet: state });
-        } else {
-          await queueCloudSave(enteredPasscode, state);
-        }
+        state = normalizeSheetData(cloudSheet);
+        localStorage.setItem(SHEET_KEY, JSON.stringify(state));
+        syncToServer({ sheet: state });
       } else {
         await queueCloudSave(enteredPasscode, state);
       }
@@ -297,11 +289,13 @@
     docSubtitleInput.textContent = state.subtitle;
     metaToday.textContent = formatDisplayDate(todayIsoLocal());
     renderTable();
+    startLiveSync();
   }
 
   function lockApp() {
     isUnlocked = false;
     activePasscode = null;
+    stopLiveSync();
     clearTimeout(cloudSaveTimer);
     cloudSaveTimer = null;
     closeModal();
@@ -334,9 +328,10 @@
     const rawTitle =
       typeof parsed.title === "string" &&
       parsed.title !== "Day Calculation Record" &&
-      parsed.title !== "Calculating Days"
+      parsed.title !== "Calculating Days" &&
+      parsed.title !== "Leave & Return Tracker"
         ? parsed.title
-        : "Leave & Return Tracker";
+        : "Days Calculating";
     const oldSubtitles = new Set([
       "Side-by-side schedule for Name, Coming Date, Going Date, and Calculated Days",
       "",
@@ -358,9 +353,7 @@
 
   function loadSheetState() {
     try {
-      const raw =
-        localStorage.getItem(SHEET_KEY) ||
-        localStorage.getItem(LEGACY_SHEET_KEY);
+      const raw = localStorage.getItem(SHEET_KEY);
       if (raw) {
         const parsed = JSON.parse(raw);
         if (parsed && Array.isArray(parsed.rows) && parsed.rows.length > 0) {
@@ -371,7 +364,7 @@
       // Ignore storage errors and fall back to fresh sheet
     }
     return {
-      title: "Leave & Return Tracker",
+      title: "Days Calculating",
       subtitle:
         "Side-by-side schedule for Name, Coming Date, and Days Until Today",
       rows: Array.from({ length: DEFAULT_ROW_COUNT }, () => createEmptyRow()),
@@ -379,6 +372,7 @@
   }
 
   function saveSheetState(immediate = false) {
+    lastLocalEditAt = Date.now();
     localStorage.setItem(SHEET_KEY, JSON.stringify(state));
     syncToServer({ sheet: state });
 
@@ -608,6 +602,13 @@
         saveSheetState();
       };
 
+      comeInput.addEventListener("focus", () => {
+        if (!comeInput.value) {
+          comeInput.value = todayIsoLocal();
+          handleDateChange();
+        }
+      });
+
       comeInput.addEventListener("input", handleDateChange);
       comeInput.addEventListener("change", handleDateChange);
 
@@ -658,121 +659,6 @@
     }
   }
 
-  /* ---------------- Export Helpers ---------------- */
-  function escapeHtml(text) {
-    return String(text ?? "")
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;")
-      .replace(/"/g, "&quot;");
-  }
-
-  function downloadWordDoc() {
-    const activeRows = state.rows.filter(hasAnyRowData);
-    const rowsToExport = activeRows.length > 0 ? activeRows : state.rows;
-
-    const bodyRowsHtml = rowsToExport
-      .map((row, idx) => {
-        const calc = calculateRowDays(row.comeDate);
-        const dayLabel = formatDayLabel(calc);
-
-        return `
-          <tr>
-            <td style="text-align:center;">${idx + 1}</td>
-            <td>${escapeHtml(row.name.trim() || "—")}</td>
-            <td>${escapeHtml(row.comeDate ? formatDisplayDate(row.comeDate) : "—")}</td>
-            <td style="text-align:right;font-weight:bold;">${escapeHtml(dayLabel)}</td>
-          </tr>
-        `;
-      })
-      .join("");
-
-    const docHtml = `
-      <html xmlns:o="urn:schemas-microsoft-com:office:office"
-            xmlns:w="urn:schemas-microsoft-com:office:word"
-            xmlns="http://www.w3.org/TR/REC-html40">
-      <head>
-        <meta charset="utf-8" />
-        <title>${escapeHtml(state.title || "Leave & Return Tracker")}</title>
-        <style>
-          body { font-family: Calibri, Arial, sans-serif; color: #111827; margin: 28px; }
-          h1 { color: #185abd; margin: 0 0 4px 0; font-size: 22pt; }
-          p.sub { color: #4b5563; margin: 0 0 12px 0; font-size: 11pt; }
-          p.meta { color: #4b5563; margin: 0 0 16px 0; font-size: 10pt; }
-          table { width: 100%; border-collapse: collapse; font-size: 11pt; }
-          th { background-color: #edf2f7; text-align: left; font-weight: bold; }
-          th, td { border: 1px solid #94a3b8; padding: 8px 10px; }
-        </style>
-      </head>
-      <body>
-        <h1>${escapeHtml(state.title || "Leave & Return Tracker")}</h1>
-        <p class="sub">${escapeHtml(state.subtitle || "")}</p>
-        <p class="meta">Generated: ${escapeHtml(formatDisplayDate(todayIsoLocal()))}</p>
-        <table>
-          <thead>
-            <tr>
-              <th style="width:40px;text-align:center;">#</th>
-              <th>Name</th>
-              <th>Coming Date</th>
-              <th style="text-align:right;">Day Calculated</th>
-            </tr>
-          </thead>
-          <tbody>
-            ${bodyRowsHtml}
-          </tbody>
-        </table>
-      </body>
-      </html>
-    `;
-
-    const blob = new Blob(["\ufeff", docHtml], {
-      type: "application/msword;charset=utf-8",
-    });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `leave-return-tracker-${todayIsoLocal()}.doc`;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    URL.revokeObjectURL(url);
-  }
-
-  function csvEscape(value) {
-    const str = String(value ?? "");
-    if (/[",\n]/.test(str)) {
-      return `"${str.replace(/"/g, '""')}"`;
-    }
-    return str;
-  }
-
-  function exportCsv() {
-    const activeRows = state.rows.filter(hasAnyRowData);
-    if (activeRows.length === 0) return;
-
-    const headers = ["Name", "Coming Date", "Day Calculated"];
-    const lines = activeRows.map((row) => {
-      const calc = calculateRowDays(row.comeDate);
-      return [
-        csvEscape(row.name.trim()),
-        csvEscape(row.comeDate),
-        csvEscape(calc.status === "empty" ? "" : formatDayLabel(calc)),
-      ].join(",");
-    });
-
-    const blob = new Blob([[headers.join(","), ...lines].join("\n")], {
-      type: "text/csv;charset=utf-8;",
-    });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `leave-return-tracker-${todayIsoLocal()}.csv`;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    URL.revokeObjectURL(url);
-  }
-
   /* ---------------- Event Listeners ---------------- */
   unlockForm.addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -817,7 +703,7 @@
   });
 
   docTitleInput.addEventListener("input", () => {
-    state.title = docTitleInput.textContent.trim() || "Leave & Return Tracker";
+    state.title = docTitleInput.textContent.trim() || "Days Calculating";
     saveSheetState();
   });
 
@@ -849,9 +735,7 @@
 
   addRowBtn.addEventListener("click", () => addRow(true));
   inlineAddRowBtn.addEventListener("click", () => addRow(true));
-  downloadDocBtn.addEventListener("click", downloadWordDoc);
   printBtn.addEventListener("click", () => window.print());
-  exportCsvBtn.addEventListener("click", exportCsv);
   clearAllBtn.addEventListener("click", openClearAllPopup);
   changePasscodeBtn.addEventListener("click", openPasscodeModal);
   lockBtn.addEventListener("click", () => {
@@ -986,20 +870,112 @@
     }
   }
 
-  async function syncFromCloudOnFocus() {
+  function applyCloudStateToDom(nextState) {
+    if (document.activeElement !== docTitleInput) {
+      docTitleInput.textContent = nextState.title;
+    }
+    if (document.activeElement !== docSubtitleInput) {
+      docSubtitleInput.textContent = nextState.subtitle;
+    }
+
+    const activeEl = document.activeElement;
+    const activeTr = activeEl ? activeEl.closest("#sheet-tbody tr") : null;
+    const activeRowId = activeTr ? activeTr.dataset.rowId : null;
+    const activeInputType =
+      activeEl && activeEl.tagName === "INPUT" ? activeEl.type : null;
+    const selStart =
+      activeInputType === "text" ? activeEl.selectionStart : null;
+    const selEnd = activeInputType === "text" ? activeEl.selectionEnd : null;
+
+    const sameRowStructure =
+      state.rows.length === nextState.rows.length &&
+      state.rows.every((r, idx) => r.id === nextState.rows[idx].id);
+
+    state = nextState;
+    localStorage.setItem(SHEET_KEY, JSON.stringify(state));
+    syncToServer({ sheet: state });
+
+    if (sameRowStructure && sheetTbody.children.length === state.rows.length) {
+      state.rows.forEach((row, idx) => {
+        const tr = sheetTbody.children[idx];
+        const nameInput = tr.querySelector("input[type='text']");
+        const comeInput = tr.querySelector("input[type='date']");
+        const tdDays = tr.querySelector(".days-cell");
+
+        if (nameInput && document.activeElement !== nameInput) {
+          nameInput.value = row.name;
+        }
+        if (comeInput && document.activeElement !== comeInput) {
+          comeInput.value = row.comeDate;
+        }
+        if (tdDays) {
+          updateDaysCell(tdDays, row);
+        }
+      });
+      return;
+    }
+
+    renderTable();
+
+    // Restore cursor focus if the user was focused on a surviving row
+    if (activeRowId && activeInputType) {
+      const targetTr = Array.from(sheetTbody.children).find(
+        (tr) => tr.dataset.rowId === activeRowId
+      );
+      const targetInput = targetTr
+        ? targetTr.querySelector(`input[type='${activeInputType}']`)
+        : null;
+      if (targetInput) {
+        targetInput.focus();
+        if (
+          activeInputType === "text" &&
+          selStart !== null &&
+          selEnd !== null
+        ) {
+          try {
+            targetInput.setSelectionRange(selStart, selEnd);
+          } catch {
+            // Ignore selection errors on unsupported input states
+          }
+        }
+      }
+    }
+  }
+
+  async function syncFromCloud() {
     if (
       !isUnlocked ||
       !activePasscode ||
+      document.hidden ||
       cloudSaveTimer ||
       cloudSaveInFlight ||
-      document.activeElement?.closest("#sheet-tbody")
+      cloudPullInFlight ||
+      !confirmModal.hidden ||
+      !passcodeModal.hidden ||
+      Date.now() - lastLocalEditAt < 1000
     ) {
       return;
     }
+
+    cloudPullInFlight = true;
+    const passcodeAtStart = activePasscode;
+
     try {
       const cloudSheet = await supabaseRpc("get_tracker_sheet", {
-        p_passcode: activePasscode,
+        p_passcode: passcodeAtStart,
       });
+
+      // Abort applying if state changed locally while request was in flight
+      if (
+        !isUnlocked ||
+        activePasscode !== passcodeAtStart ||
+        cloudSaveTimer ||
+        cloudSaveInFlight ||
+        Date.now() - lastLocalEditAt < 1000
+      ) {
+        return;
+      }
+
       if (
         cloudSheet &&
         typeof cloudSheet === "object" &&
@@ -1008,27 +984,55 @@
       ) {
         const normalized = normalizeSheetData(cloudSheet);
         if (JSON.stringify(normalized) !== JSON.stringify(state)) {
-          state = normalized;
-          localStorage.setItem(SHEET_KEY, JSON.stringify(state));
-          docTitleInput.textContent = state.title;
-          docSubtitleInput.textContent = state.subtitle;
-          renderTable();
+          applyCloudStateToDom(normalized);
+          setStatusPill("Updated");
+          setTimeout(() => {
+            if (isUnlocked && autosaveStatus?.textContent === "Updated") {
+              setStatusPill("Cloud synced");
+            }
+          }, 1200);
+        } else {
+          setStatusPill("Cloud synced");
         }
-        setStatusPill("Cloud synced");
       }
-    } catch {
-      // Ignore transient offline focus refreshes
+    } catch (err) {
+      const msg = err && err.message ? err.message.toLowerCase() : "";
+      if (msg.includes("invalid passcode")) {
+        lockApp();
+        lockError.textContent =
+          "Passcode was updated on another device. Please enter the new passcode.";
+        lockError.hidden = false;
+      }
+    } finally {
+      cloudPullInFlight = false;
+    }
+  }
+
+  function startLiveSync() {
+    stopLiveSync();
+    liveSyncInterval = setInterval(() => {
+      syncFromCloud();
+    }, 2000);
+  }
+
+  function stopLiveSync() {
+    if (liveSyncInterval) {
+      clearInterval(liveSyncInterval);
+      liveSyncInterval = null;
     }
   }
 
   window.addEventListener("focus", () => {
     refreshIfDateChanged();
-    syncFromCloudOnFocus();
+    syncFromCloud();
+  });
+  window.addEventListener("online", () => {
+    syncFromCloud();
   });
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden) {
       refreshIfDateChanged();
-      syncFromCloudOnFocus();
+      syncFromCloud();
     }
   });
   setInterval(refreshIfDateChanged, 60_000);

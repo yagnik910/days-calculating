@@ -1,4 +1,6 @@
 server.py
 data.json
 data.json.tmp
+.env.local
+.env*.local
 .DS_Store

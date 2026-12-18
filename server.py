@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Lightweight local server for Leave & Return Tracker with atomic disk persistence."""
+"""Lightweight local server for Days Calculating with atomic disk persistence."""
 
 import argparse
 import json
@@ -112,12 +112,12 @@ class TrackerHandler(SimpleHTTPRequestHandler):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Leave & Return Tracker server")
+    parser = argparse.ArgumentParser(description="Days Calculating server")
     parser.add_argument("--port", type=int, default=DEFAULT_PORT, help="Port to listen on")
     args = parser.parse_args()
 
     server = ReusableThreadingHTTPServer(("", args.port), TrackerHandler)
-    print(f"Leave & Return Tracker server running at http://localhost:{args.port}/", flush=True)
+    print(f"Days Calculating server running at http://localhost:{args.port}/", flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:

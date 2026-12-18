@@ -1103,6 +1103,40 @@ body {
     padding: 0;
   }
 
+  .word-table {
+    display: table !important;
+    width: 100% !important;
+    min-width: 0 !important;
+  }
+
+  .word-table thead {
+    display: table-header-group !important;
+  }
+
+  .word-table tbody {
+    display: table-row-group !important;
+  }
+
+  .word-table tr {
+    display: table-row !important;
+    border: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: transparent !important;
+  }
+
+  .word-table td,
+  .word-table th {
+    display: table-cell !important;
+    width: auto !important;
+    border: 1px solid #64748b !important;
+    padding: 6px 8px !important;
+  }
+
+  .word-table tbody tr td::before {
+    content: none !important;
+  }
+
   .cell-input,
   .doc-title-input,
   .doc-subtitle-input {
